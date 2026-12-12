@@ -8,6 +8,7 @@ import time
 from typing import List, Set
 from itertools import chain
 import hashlib
+import importlib.util
 
 import requests
 import zipfile
@@ -27,9 +28,37 @@ def find_model_dependency_loc(loc: PosixPath) -> Set[PosixPath]:
     return set(chain(*[find_model_paths(d) for d in dependencies]))
 
 
+def is_servable(loc: PosixPath) -> bool:
+    """Whether a directory is a model this image can serve.
+
+    A model directory has a config.pbtxt. A model whose `.requires` file lists Python
+    modules this image doesn't have is skipped, e.g. InstaNovo outside its own image.
+    """
+    if not (loc / "config.pbtxt").is_file():
+        return False
+    requires = loc / ".requires"
+    if requires.is_file():
+        modules = [line.strip() for line in requires.read_text().splitlines()]
+        missing = [
+            m
+            for m in modules
+            if m and not m.startswith("#") and importlib.util.find_spec(m) is None
+        ]
+        if missing:
+            print(f"Skipping {loc}: this image lacks the Python modules {missing}")
+            return False
+    return True
+
+
 def find_model_paths(pattern: str) -> List[PosixPath]:
     if type(pattern) is str:
-        return set([Path(x) for x in glob(f"**/{pattern}") if x[:4] != "repo"])
+        return set(
+            [
+                Path(x)
+                for x in glob(f"**/{pattern}")
+                if x[:4] != "repo" and is_servable(Path(x))
+            ]
+        )
     elif type(pattern) is PosixPath:
         return set([pattern])
     else:
@@ -79,7 +108,7 @@ def md5sum(file_path):
 
 def download_file(url_zip, target_zip):
     path_zip = Path(target_zip)
-    timeout = 5 * 30 
+    timeout = 5 * 30
     start_time = time.time()
     with requests.get(url_zip, stream=True) as r:
         r.raise_for_status()
@@ -113,7 +142,7 @@ def find_and_download():
 
                 if checksum_matches:
                     continue
-                
+
                 elif (target_zip.is_file() and md5sum(target_zip) == checksum):
                     print(f"{path_zen}: Skipping download, checksum matches")
                     checksum_matches = True

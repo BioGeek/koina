@@ -1,53 +1,37 @@
-# syntax=docker/dockerfile:1.4
-FROM nvcr.io/nvidia/tritonserver:24.10-py3 AS serving-base
+FROM nvcr.io/nvidia/tritonserver:23.05-py3 AS serving-develop
 RUN pip install requests ms2pip==3.13 psm-utils pandas pyteomics==4.6.2 rdkit==2024.3.5
-RUN python3 -m pip install --upgrade pip setuptools wheel
-RUN pip install --ignore-installed blinker
-RUN mkdir -p -m 0700 ~/.ssh && ssh-keyscan github.com >> ~/.ssh/known_hosts
-
-FROM serving-base AS serving-develop
-ARG PYTORCH_INDEX_URL="https://download.pytorch.org/whl/cu126"
-ARG TORCH_PACKAGE="torch==2.8.0+cu126"
-ARG INSTANOVO_PACKAGE="instanovo[cu126] @ git+https://github.com/instadeepai/InstaNovo.git@main"
-RUN --mount=type=ssh \
-    echo "${TORCH_PACKAGE}" > /tmp/instanovo-constraints.txt && \
-    pip install --extra-index-url "${PYTORCH_INDEX_URL}" --constraint /tmp/instanovo-constraints.txt "${INSTANOVO_PACKAGE}"
-RUN mkdir -p /root/.cache/instanovo && \
-    curl -fL --retry 5 --retry-delay 5 \
-      https://github.com/instadeepai/InstaNovo/releases/download/1.2.0/instanovo-v1.2.0.ckpt \
-      -o /root/.cache/instanovo/instanovo-v1.2.0.ckpt.tmp && \
-    mv /root/.cache/instanovo/instanovo-v1.2.0.ckpt.tmp /root/.cache/instanovo/instanovo-v1.2.0.ckpt && \
-    curl -fL --retry 5 --retry-delay 5 \
-      https://github.com/instadeepai/InstaNovo/releases/download/1.1.3/instanovoplus-v1.1.0.ckpt \
-      -o /root/.cache/instanovo/instanovoplus-v1.1.0.ckpt.tmp && \
-    mv /root/.cache/instanovo/instanovoplus-v1.1.0.ckpt.tmp /root/.cache/instanovo/instanovoplus-v1.1.0.ckpt
-# Triton 24.10 Python backend returns zero-byte output buffers with NumPy 2.x.
-RUN pip install --force-reinstall --no-cache-dir "numpy<2"
-HEALTHCHECK --start-period=10m --interval=30s --retries=50 CMD curl --fail localhost:8501/v2/health/ready
-CMD [ "/models/start.py" ]
-
-FROM serving-base AS serving-develop-local-instanovo
-ARG PYTORCH_INDEX_URL="https://download.pytorch.org/whl/cu126"
-ARG TORCH_PACKAGE="torch==2.8.0+cu126"
-RUN --mount=type=bind,from=instanovo,source=.,target=/tmp/instanovo \
-    echo "${TORCH_PACKAGE}" > /tmp/instanovo-constraints.txt && \
-    cp -a /tmp/instanovo /tmp/instanovo-writable && \
-    pip install --extra-index-url "${PYTORCH_INDEX_URL}" --constraint /tmp/instanovo-constraints.txt "/tmp/instanovo-writable[cu126]"
-RUN mkdir -p /root/.cache/instanovo && \
-    curl -fL --retry 5 --retry-delay 5 \
-      https://github.com/instadeepai/InstaNovo/releases/download/1.2.0/instanovo-v1.2.0.ckpt \
-      -o /root/.cache/instanovo/instanovo-v1.2.0.ckpt.tmp && \
-    mv /root/.cache/instanovo/instanovo-v1.2.0.ckpt.tmp /root/.cache/instanovo/instanovo-v1.2.0.ckpt && \
-    curl -fL --retry 5 --retry-delay 5 \
-      https://github.com/instadeepai/InstaNovo/releases/download/1.1.3/instanovoplus-v1.1.0.ckpt \
-      -o /root/.cache/instanovo/instanovoplus-v1.1.0.ckpt.tmp && \
-    mv /root/.cache/instanovo/instanovoplus-v1.1.0.ckpt.tmp /root/.cache/instanovo/instanovoplus-v1.1.0.ckpt
-# Triton 24.10 Python backend returns zero-byte output buffers with NumPy 2.x.
-RUN pip install --force-reinstall --no-cache-dir "numpy<2"
 HEALTHCHECK --start-period=10m --interval=30s --retries=50 CMD curl --fail localhost:8501/v2/health/ready
 CMD [ "/models/start.py" ]
 
 FROM serving-develop AS serving-prod
+COPY ./models  /models
+
+# InstaNovo (models/InstaNovo) needs Python >= 3.11, so it gets its own image. Triton 24.12 is the first release
+# on Python 3.12 and the last on CUDA 12.6, so it runs on the same drivers as the cu126 PyTorch build.
+FROM nvcr.io/nvidia/tritonserver:24.12-py3 AS serving-instanovo-develop
+ARG INSTANOVO_VERSION=1.3.0
+ARG TORCH_VERSION=2.14.1
+ARG PYTORCH_INDEX_URL=https://download.pytorch.org/whl/cu126
+# pip can't upgrade Ubuntu's blinker, which mlflow needs a newer one of, so it installs one next to it first.
+RUN pip install --no-cache-dir --ignore-installed blinker && \
+    pip install --no-cache-dir --extra-index-url "${PYTORCH_INDEX_URL}" \
+      "torch==${TORCH_VERSION}+cu126" "instanovo==${INSTANOVO_VERSION}" requests
+# The checkpoints of InstaNovo's v1.3.0 inference config, so a container doesn't download them at startup.
+# The models load them from INSTANOVO_CHECKPOINT_DIR, which any user can read.
+ARG INSTANOVO_RELEASE_URL=https://github.com/instadeepai/InstaNovo/releases/download/1.3.0
+ENV INSTANOVO_CHECKPOINT_DIR=/opt/instanovo/checkpoints
+RUN mkdir -p "${INSTANOVO_CHECKPOINT_DIR}" && cd "${INSTANOVO_CHECKPOINT_DIR}" && \
+    curl -fsSL --retry 5 -O "${INSTANOVO_RELEASE_URL}/instanovo-v1.3.0-seed102.ckpt" && \
+    curl -fsSL --retry 5 -O "${INSTANOVO_RELEASE_URL}/instanovoplus-v1.3.0-alpha.ckpt" && \
+    printf '%s\n' \
+      "32185975a9527dfa2834acb9014c6b97a14ec538d12b82f67335781b95af6f75  instanovo-v1.3.0-seed102.ckpt" \
+      "cd452428405d1b38bf36fd54595e8dc583c23795701e9afe05f1a6f676a5231f  instanovoplus-v1.3.0-alpha.ckpt" \
+      | sha256sum -c - && \
+    chmod -R a+rX /opt/instanovo
+HEALTHCHECK --start-period=10m --interval=30s --retries=50 CMD curl --fail localhost:8501/v2/health/ready
+CMD [ "/models/start.py" ]
+
+FROM serving-instanovo-develop AS serving-instanovo-prod
 COPY ./models  /models
 
 FROM nvcr.io/nvidia/tritonserver:24.07-py3-sdk AS util
@@ -86,7 +70,7 @@ HEALTHCHECK --start-period=3m --interval=4m --retries=40 CMD [ "ls", "/tmp/done_
 # Install pipx dependencies
 ARG PIPX_HOME=/home/devuser/.local/pipx/venvs
 ARG PIPX_BIN_DIR=/home/devuser/.local/bin
-RUN pipx install poetry 
-RUN pipx install nox 
+RUN pipx install poetry
+RUN pipx install nox
 RUN pipx inject nox nox-poetry
 RUN chmod -R 777 /home/devuser/.local
