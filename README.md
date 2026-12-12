@@ -97,8 +97,9 @@ For examples of how to access models using Python, you can check out [our OpenAP
 
 ### InstaNovo
 
-Koina has GPU endpoints for _de novo_ peptide sequencing with InstaNovo 1.3.0: `InstaNovo`, `InstaNovoPlus`,
-and `InstaNovoWithRefinement`. They run in their own image, the Dockerfile target `serving-instanovo-develop`.
+Koina has GPU endpoints for _de novo_ peptide sequencing with InstaNovo: `InstaNovo`, `InstaNovoWithRefinement`,
+`InstaNovoEnsemble`, `InstaNovoEnsembleWithRefinement`, `InstaNovoPlus` and `InstaNovoEncoder`, each predicting as
+an `instanovo` command does. They run in their own image, the Dockerfile target `serving-instanovo-develop`.
 To predict the peptides of an MGF file, run that image and call it with
 `clients/python/examples/instanovo_mgf.py`. See [docs/InstaNovo.md](docs/InstaNovo.md).
 

@@ -147,9 +147,9 @@ If you only loaded specific models, you can run only tests for that model by spe
 
 ### Running the InstaNovo Models
 
-The `InstaNovo`, `InstaNovoPlus`, and `InstaNovoWithRefinement` models need InstaNovo 1.3.0, which needs Python
-3.11 or later, so they run in their own image (Dockerfile target `serving-instanovo-develop`). The main image
-skips them. See [Serving InstaNovo Models](InstaNovo.md).
+The InstaNovo models (`models/InstaNovo`) need InstaNovo 1.4.0 or later, which needs Python 3.11 or later, so they
+run in their own image (Dockerfile target `serving-instanovo-develop`). The main image skips them. See
+[Serving InstaNovo Models](InstaNovo.md).
 
 ### Repo File Structure
 
