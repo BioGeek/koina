@@ -42,7 +42,13 @@ def parse_args() -> argparse.Namespace:
         "-m",
         "--model",
         default="InstaNovoWithRefinement",
-        choices=("InstaNovo", "InstaNovoPlus", "InstaNovoWithRefinement"),
+        choices=(
+            "InstaNovo",
+            "InstaNovoWithRefinement",
+            "InstaNovoEnsemble",
+            "InstaNovoEnsembleWithRefinement",
+            "InstaNovoPlus",
+        ),
         help="Koina model endpoint to call.",
     )
     parser.add_argument(
