@@ -41,7 +41,7 @@ RUN --mount=type=bind,from=instanovo-wheels,target=/instanovo-wheels \
     pip install --no-cache-dir --ignore-installed blinker && \
     pip install --no-cache-dir --extra-index-url "https://download.pytorch.org/whl/${TORCH_CUDA}" \
       "torch==${TORCH_VERSION}+${TORCH_CUDA}" "${INSTANOVO}" requests && \
-    python -c "import instanovo.serving.koina"
+    python3 -c "import instanovo.serving.koina"
 HEALTHCHECK --start-period=10m --interval=30s --retries=50 CMD curl --fail localhost:8501/v2/health/ready
 CMD [ "/models/start.py" ]
 
