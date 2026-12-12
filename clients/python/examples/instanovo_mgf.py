@@ -45,9 +45,22 @@ def parse_args() -> argparse.Namespace:
         choices=("InstaNovo", "InstaNovoPlus", "InstaNovoWithRefinement"),
         help="Koina model endpoint to call.",
     )
-    parser.add_argument("-s", "--server", default="localhost:8500", help="Triton gRPC server, for example localhost:8500.")
-    parser.add_argument("--ssl", action="store_true", help="Use TLS for the gRPC connection.")
-    parser.add_argument("-b", "--batch-size", type=int, default=16, help="Number of spectra per inference request.")
+    parser.add_argument(
+        "-s",
+        "--server",
+        default="localhost:8500",
+        help="Triton gRPC server, for example localhost:8500.",
+    )
+    parser.add_argument(
+        "--ssl", action="store_true", help="Use TLS for the gRPC connection."
+    )
+    parser.add_argument(
+        "-b",
+        "--batch-size",
+        type=int,
+        default=16,
+        help="Number of spectra per inference request.",
+    )
     parser.add_argument(
         "-c",
         "--concurrency",
@@ -61,7 +74,13 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Optional client-side timeout in seconds for each Triton request.",
     )
-    parser.add_argument("-o", "--output", type=Path, default=Path("instanovo_predictions.csv"), help="Output CSV path.")
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=Path("instanovo_predictions.csv"),
+        help="Output CSV path.",
+    )
     return parser.parse_args()
 
 
@@ -97,7 +116,9 @@ def read_mgf(path: Path) -> list[dict[str, Any]]:
                     "precursor_mz": precursor_mz_to_float(params.get("pepmass")),
                     "precursor_charge": charge_to_int(params.get("charge")),
                     "mz_array": np.asarray(spectrum["m/z array"], dtype=np.float32),
-                    "intensity_array": np.asarray(spectrum["intensity array"], dtype=np.float32),
+                    "intensity_array": np.asarray(
+                        spectrum["intensity array"], dtype=np.float32
+                    ),
                 }
             )
     if not rows:
@@ -168,10 +189,17 @@ def output_to_columns(name: str, values: np.ndarray, row_idx: int) -> dict[str, 
         return {name: decode_value(row_values)}
     if row_values.size == 1:
         return {name: decode_value(row_values.reshape(-1)[0])}
-    return {f"{name}_{idx + 1}": decode_value(value) for idx, value in enumerate(row_values.reshape(-1))}
+    return {
+        f"{name}_{idx + 1}": decode_value(value)
+        for idx, value in enumerate(row_values.reshape(-1))
+    }
 
 
-def predictions_to_rows(batch_rows: list[dict[str, Any]], result: grpcclient.InferResult, output_names: list[str]) -> list[dict[str, Any]]:
+def predictions_to_rows(
+    batch_rows: list[dict[str, Any]],
+    result: grpcclient.InferResult,
+    output_names: list[str],
+) -> list[dict[str, Any]]:
     outputs = {name: result.as_numpy(name) for name in output_names}
     rows = []
     for row_idx, spectrum in enumerate(batch_rows):
@@ -188,7 +216,9 @@ def predictions_to_rows(batch_rows: list[dict[str, Any]], result: grpcclient.Inf
     return rows
 
 
-def iter_batches(spectra: list[dict[str, Any]], batch_size: int) -> list[tuple[int, list[dict[str, Any]]]]:
+def iter_batches(
+    spectra: list[dict[str, Any]], batch_size: int
+) -> list[tuple[int, list[dict[str, Any]]]]:
     return [
         (batch_index, spectra[start : start + batch_size])
         for batch_index, start in enumerate(range(0, len(spectra), batch_size))
@@ -226,14 +256,18 @@ def predict_async(
     concurrency: int,
     timeout: float | None,
 ) -> list[dict[str, Any]]:
-    completed: Queue[tuple[int, grpcclient.InferResult | None, Exception | None]] = Queue()
+    completed: Queue[tuple[int, grpcclient.InferResult | None, Exception | None]] = (
+        Queue()
+    )
     rows_by_batch: dict[int, list[dict[str, Any]]] = {}
     next_batch = 0
     in_flight = 0
     done = 0
 
     def submit(batch_index: int, batch_rows: list[dict[str, Any]]) -> None:
-        def callback(result: grpcclient.InferResult | None, error: Exception | None) -> None:
+        def callback(
+            result: grpcclient.InferResult | None, error: Exception | None
+        ) -> None:
             completed.put((batch_index, result, error))
 
         client.async_infer(
@@ -253,11 +287,17 @@ def predict_async(
         batch_index, result, error = completed.get()
         in_flight -= 1
         if error is not None:
-            raise RuntimeError(f"Inference failed for batch {batch_index}: {error}") from error
+            raise RuntimeError(
+                f"Inference failed for batch {batch_index}: {error}"
+            ) from error
         if result is None:
-            raise RuntimeError(f"Inference failed for batch {batch_index}: Triton returned no result.")
+            raise RuntimeError(
+                f"Inference failed for batch {batch_index}: Triton returned no result."
+            )
 
-        rows_by_batch[batch_index] = predictions_to_rows(batches[batch_index][1], result, output_names)
+        rows_by_batch[batch_index] = predictions_to_rows(
+            batches[batch_index][1], result, output_names
+        )
         done += 1
         report_progress(done, len(batches))
 
@@ -287,13 +327,19 @@ def main() -> None:
     client = grpcclient.InferenceServerClient(url=args.server, ssl=args.ssl)
     if not client.is_model_ready(args.model):
         raise RuntimeError(f"Model {args.model} is not ready on {args.server}.")
-    output_names = [output.name for output in client.get_model_metadata(args.model).outputs]
+    output_names = [
+        output.name for output in client.get_model_metadata(args.model).outputs
+    ]
 
     batches = iter_batches(spectra, args.batch_size)
     if args.concurrency == 1:
-        output_rows = predict_sync(client, args.model, batches, output_names, args.timeout)
+        output_rows = predict_sync(
+            client, args.model, batches, output_names, args.timeout
+        )
     else:
-        output_rows = predict_async(client, args.model, batches, output_names, args.concurrency, args.timeout)
+        output_rows = predict_async(
+            client, args.model, batches, output_names, args.concurrency, args.timeout
+        )
 
     pd.DataFrame(output_rows).to_csv(args.output, index=False)
     print(f"Wrote {len(output_rows)} predictions to {args.output}")

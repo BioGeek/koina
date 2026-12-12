@@ -1,66 +1,61 @@
 # Serving InstaNovo Models
 
-Koina can serve three InstaNovo endpoints through the Triton Python backend:
+Koina serves [InstaNovo](https://github.com/instadeepai/InstaNovo) 1.3.0, for _de novo_ peptide sequencing, as
+three Triton Python backend endpoints:
 
 | Model | Description |
 |---|---|
-| `InstaNovo` | Runs the InstaNovo transformer model for _de novo_ peptide sequencing. |
-| `InstaNovoPlus` | Runs the InstaNovo+ diffusion model directly on spectra. |
-| `InstaNovoWithRefinement` | Runs InstaNovo first, then refines the sequence with InstaNovo+. Recommended for most MGF workflows. |
+| `InstaNovo` | The InstaNovo transformer, decoding with beam search. |
+| `InstaNovoPlus` | The InstaNovo+ diffusion model on its own. |
+| `InstaNovoWithRefinement` | InstaNovo, then InstaNovo+ refining its predictions. Recommended for most workflows. |
 
-These models require an NVIDIA GPU. The model configs declare `KIND_GPU`, and startup fails if Docker cannot see a CUDA-capable GPU.
+The endpoints use the public [`instanovo`](https://pypi.org/project/instanovo/) package and the checkpoints of
+its `v1.3.0` inference config: `instanovo-v1.3.0` and `instanovoplus-v1.3.0-alpha`. Their predictions are the
+ones `instanovo predict` makes with that config: 5 beams, a 20 ppm precursor tolerance, isotope errors 0 to 2, and
+the `low_recall` residue suppression. `InstaNovoWithRefinement` follows `instanovo predict --with-refinement`:
+it keeps the transformer's prediction where the refinement no longer fits the precursor, and reports the
+transformer's log probability of the sequence it returns.
+
+The model code is in `models/InstaNovo/_common`: `instanovo_koina.py` makes the predictions and
+`koina_triton.py` connects it to Triton.
 
 ## Requirements
 
-- Linux host with an NVIDIA GPU.
-- NVIDIA driver recent enough for CUDA 12.x containers.
-- Docker with BuildKit enabled.
-- NVIDIA Container Toolkit, verified with:
+InstaNovo 1.3.0 needs Python 3.11 or later, so it has its own image, built on
+`nvcr.io/nvidia/tritonserver:24.12-py3` (Python 3.12, CUDA 12.6) with PyTorch 2.14 for CUDA 12.6. The image
+holds the two checkpoints, checked against their SHA-256 sums, so starting it downloads nothing.
+
+- A Linux host with an NVIDIA GPU, with a driver for CUDA 12.6 (R560 or later; data center GPUs also run on
+  R470, R525, R535 and R545).
+- Docker with BuildKit and the NVIDIA Container Toolkit, verified with:
 
 ```bash
 docker run --rm --gpus all ubuntu:latest nvidia-smi
 ```
 
-The InstaNovo serving image is based on `nvcr.io/nvidia/tritonserver:24.10-py3`, installs
-`torch==2.8.0+cu126`, and prefetches the default checkpoints into the image:
+The model configs declare `KIND_GPU`, so Triton doesn't load the models without a GPU.
 
-- `instanovo-v1.2.0.ckpt`
-- `instanovoplus-v1.1.0.ckpt`
+The main Koina image (targets `serving-develop` and `serving-prod`) doesn't have `instanovo`, so its
+`start.py` skips the InstaNovo models: each lists `instanovo` in its `.requires` file.
 
 ## Build the Image
 
-From the Koina repository root, build against the public InstaNovo repository:
+From the Koina repository root:
 
 ```bash
 DOCKER_BUILDKIT=1 docker build \
-  --target serving-develop \
-  -t koina-instanovo:latest \
+  --target serving-instanovo-develop \
+  -t koina-instanovo:1.3.0 \
   .
 ```
 
-When developing InstaNovo locally, build from a local checkout instead:
+`serving-instanovo-develop` takes the models from a volume, as `serving-develop` does.
+`serving-instanovo-prod` copies them into the image, as `serving-prod` does.
 
-```bash
-DOCKER_BUILDKIT=1 docker build \
-  --target serving-develop-local-instanovo \
-  --build-context instanovo=/path/to/InstaNovo \
-  -t koina-instanovo:latest \
-  .
-```
-
-For example, if the InstaNovo checkout is next to Koina:
-
-```bash
-DOCKER_BUILDKIT=1 docker build \
-  --target serving-develop-local-instanovo \
-  --build-context instanovo=../InstaNovo \
-  -t koina-instanovo:latest \
-  .
-```
+The build arguments `INSTANOVO_VERSION` (default `1.3.0`) and `TORCH_VERSION` (default `2.14.1`) choose other
+releases, but the prefetched checkpoints and their checksums are those of 1.3.0.
 
 ## Start a Local Triton Server
-
-Run only the InstaNovo models:
 
 ```bash
 docker run -d --rm \
@@ -68,15 +63,14 @@ docker run -d --rm \
   --gpus all \
   --shm-size 8G \
   -e MODEL_PATTERN='InstaNovo*' \
-  -e INSTANOVO_DEVICE='cuda' \
   -p 8500:8500 \
   -p 8501:8501 \
   -p 8502:8502 \
   -v "$PWD/models:/models" \
-  koina-instanovo:latest
+  koina-instanovo:1.3.0
 ```
 
-Ports:
+Set `MODEL_PATTERN='InstaNovo*'`: the InstaNovo image doesn't have the dependencies of the other Koina models.
 
 | Port | Service |
 |---|---|
@@ -84,146 +78,101 @@ Ports:
 | `8501` | Triton HTTP inference API |
 | `8502` | Triton metrics |
 
-Wait until Triton is ready:
+Wait until Triton is ready. The endpoint answers with an empty body:
 
 ```bash
-curl -fsS http://localhost:8501/v2/health/ready && echo "ready"
+curl -fsS http://localhost:8501/v2/health/ready && echo ready
 ```
 
-Inspect model metadata:
+Inspect a model:
 
 ```bash
 curl -sS http://localhost:8501/v2/models/InstaNovoWithRefinement | python3 -m json.tool
 ```
 
-Follow startup logs:
+Follow the startup logs, where all three models should reach `READY`:
 
 ```bash
 docker logs -f koina-instanovo
 ```
 
-Successful startup shows all three models as `READY`.
-
 ## Runtime Configuration
-
-The serving wrapper reads these optional environment variables:
 
 | Variable | Default | Description |
 |---|---|---|
-| `MODEL_PATTERN` | all models | Set to `InstaNovo*` to load only InstaNovo models. |
-| `INSTANOVO_DEVICE` | auto | Use `cuda` for GPU serving. |
-| `INSTANOVO_NUM_BEAMS` | `5` | Beam count used by the transformer and diffusion decoders. |
-| `INSTANOVO_MAX_LENGTH` | `40` | Maximum decoded peptide length. |
-| `INSTANOVO_FORCE_FP32` | `0` | Set to `1`, `true`, or `yes` to force selected model components to FP32. |
-| `INSTANOVO_MODEL_ID` | `instanovo-v1.2.0` | Model ID or checkpoint path for the transformer model. |
-| `INSTANOVOPLUS_MODEL_ID` | `instanovoplus-v1.1.0` | Model ID or checkpoint path for the diffusion model. |
+| `MODEL_PATTERN` | all models | `InstaNovo*` loads the three InstaNovo models. |
+| `INSTANOVO_DEVICE` | `auto` | `cuda`, `cpu`, or `auto`, which uses CUDA when it is available. |
+| `INSTANOVO_MODEL_ID` | `instanovo-v1.3.0` | Transformer model id from InstaNovo's `models.json`, or a checkpoint path. |
+| `INSTANOVOPLUS_MODEL_ID` | `instanovoplus-v1.3.0-alpha` | InstaNovo+ model id, or a checkpoint path. |
 
-Example with different decoding settings:
-
-```bash
-docker run -d --rm \
-  --name koina-instanovo \
-  --gpus all \
-  --shm-size 8G \
-  -e MODEL_PATTERN='InstaNovo*' \
-  -e INSTANOVO_DEVICE='cuda' \
-  -e INSTANOVO_NUM_BEAMS=3 \
-  -e INSTANOVO_MAX_LENGTH=50 \
-  -p 8500:8500 \
-  -p 8501:8501 \
-  -p 8502:8502 \
-  -v "$PWD/models:/models" \
-  koina-instanovo:latest
-```
+Every other setting is the `v1.3.0` inference config of the installed `instanovo`. The number of beams is the
+size of the `beam_*` outputs in each model's `config.pbtxt`. A model id other than the defaults is downloaded when
+the model loads.
 
 ## Tensor Contract
 
-All three endpoints use the same input tensors.
+All three endpoints take the same inputs:
 
 | Input | Type | Shape | Description |
 |---|---|---|---|
-| `mz_array` | `FP32` | `[batch, peaks]` | Padded m/z peak array. |
-| `intensity_array` | `FP32` | `[batch, peaks]` | Padded intensity peak array. |
+| `mz_array` | `FP32` | `[batch, peaks]` | m/z of each peak, padded. |
+| `intensity_array` | `FP32` | `[batch, peaks]` | Intensity of each peak, padded. |
 | `precursor_mz` | `FP32` | `[batch, 1]` | Precursor m/z. |
 | `precursor_charge` | `INT32` | `[batch, 1]` | Precursor charge. |
-| `num_peaks` | `INT32` | `[batch, 1]` | Number of real peaks before padding. |
+| `num_peaks` | `INT32` | `[batch, 1]` | Number of peaks before padding. |
 
-Main outputs:
+And return:
 
 | Output | Type | Shape | Description |
 |---|---|---|---|
-| `predictions` | `BYTES` | `[batch, 1]` | Best peptide prediction. |
-| `predictions_tokenised` | `BYTES` | `[batch, 1]` | Tokenised prediction, including modification tokens. |
-| `log_probs` | `FP32` | `[batch, 1]` | Prediction log probability. |
+| `predictions` | `BYTES` | `[batch, 1]` | The best prediction, as ProForma, e.g. `[UNIMOD:737]-MPSLPSYK[UNIMOD:737]`. |
+| `predictions_tokenised` | `BYTES` | `[batch, 1]` | Its tokens, comma separated. |
+| `token_log_probs` | `BYTES` | `[batch, 1]` | JSON list of its token log probabilities (empty for InstaNovo+, which scores whole sequences). |
+| `log_probs` | `FP32` | `[batch, 1]` | Its log probability. |
 | `confidence` | `FP32` | `[batch, 1]` | `exp(log_probs)`. |
-| `delta_mass_ppm` | `FP32` | `[batch, 1]` | Precursor mass error in ppm. |
-| `beam_*` | mixed | `[batch, beams]` | Beam predictions and scores. |
+| `delta_mass_ppm` | `FP32` | `[batch, 1]` | Its precursor mass error in ppm, at the closest isotope. |
+| `beam_*` | as above | `[batch, 5]` | The same for each beam, best first. |
 
-`InstaNovoWithRefinement` also returns:
+`InstaNovoWithRefinement` also returns the transformer's prediction before refinement:
 
 | Output | Type | Shape | Description |
 |---|---|---|---|
-| `instanovo_predictions` | `BYTES` | `[batch, 1]` | Initial transformer prediction before refinement. |
-| `instanovo_log_probs` | `FP32` | `[batch, 1]` | Initial transformer log probability. |
-| `instanovo_confidence` | `FP32` | `[batch, 1]` | Initial transformer confidence. |
+| `instanovo_predictions` | `BYTES` | `[batch, 1]` | The transformer's prediction. |
+| `instanovo_log_probs` | `FP32` | `[batch, 1]` | Its log probability. |
+| `instanovo_confidence` | `FP32` | `[batch, 1]` | Its confidence. |
 
-## Minimal HTTP Inference Example
+A spectrum without peaks or precursor m/z, or with a charge outside 1 to 10, gets no prediction: an empty
+string, log probability `-inf`, confidence 0 and `delta_mass_ppm` NaN. So does a spectrum for which the decoder
+finds no peptide.
 
-This request asks for only the `confidence` output from `InstaNovo`:
+## HTTP Inference Example
+
+One spectrum, from InstaNovo's `sample_data/spectra.mgf`, with its five most intense peaks:
 
 ```bash
 curl -sS -X POST http://localhost:8501/v2/models/InstaNovo/infer \
   -H 'Content-Type: application/json' \
   -d '{
     "inputs": [
-      {
-        "name": "mz_array",
-        "shape": [2, 5],
-        "datatype": "FP32",
-        "data": [110.0, 180.0, 250.0, 400.0, 0.0, 120.0, 190.0, 275.0, 410.0, 600.0]
-      },
-      {
-        "name": "intensity_array",
-        "shape": [2, 5],
-        "datatype": "FP32",
-        "data": [0.1, 0.9, 0.4, 0.2, 0.0, 0.2, 0.8, 0.5, 0.3, 0.1]
-      },
-      {
-        "name": "precursor_mz",
-        "shape": [2, 1],
-        "datatype": "FP32",
-        "data": [400.0, 500.0]
-      },
-      {
-        "name": "precursor_charge",
-        "shape": [2, 1],
-        "datatype": "INT32",
-        "data": [2, 2]
-      },
-      {
-        "name": "num_peaks",
-        "shape": [2, 1],
-        "datatype": "INT32",
-        "data": [4, 5]
-      }
+      {"name": "mz_array", "shape": [1, 5], "datatype": "FP32", "data": [110.0711, 175.1185, 272.1714, 400.2299, 563.2930]},
+      {"name": "intensity_array", "shape": [1, 5], "datatype": "FP32", "data": [0.30, 0.19, 0.25, 0.40, 0.35]},
+      {"name": "precursor_mz", "shape": [1, 1], "datatype": "FP32", "data": [451.25348]},
+      {"name": "precursor_charge", "shape": [1, 1], "datatype": "INT32", "data": [2]},
+      {"name": "num_peaks", "shape": [1, 1], "datatype": "INT32", "data": [5]}
     ],
     "outputs": [
-      {
-        "name": "confidence",
-        "parameters": {
-          "binary_data": false
-        }
-      }
+      {"name": "predictions", "parameters": {"binary_data": false}},
+      {"name": "confidence", "parameters": {"binary_data": false}}
     ]
   }' | python3 -m json.tool
 ```
 
+With so few peaks the prediction is a guess. Send whole spectra for real predictions.
+
 ## End-to-end MGF Prediction
 
-The Python example `clients/python/examples/instanovo_mgf.py` reads an MGF file, pads each batch of
-spectra, calls Triton over gRPC, and writes a CSV file.
-
-Run it with `uv` so the client dependencies are installed for the command:
+`clients/python/examples/instanovo_mgf.py` reads an MGF file, pads batches of spectra, sends them to Triton over
+gRPC, and writes the predictions to a CSV file:
 
 ```bash
 uv run \
@@ -238,51 +187,41 @@ uv run \
     --output predictions.csv
 ```
 
-Useful options:
-
 | Option | Description |
 |---|---|
-| `--model` | One of `InstaNovo`, `InstaNovoPlus`, or `InstaNovoWithRefinement`. |
-| `--server` | Triton gRPC endpoint, for example `localhost:8500`. |
-| `--batch-size` | Number of spectra per request. Default is `16`. |
-| `--concurrency` | Number of in-flight Triton requests. Default is `1`; use `2` or higher for async gRPC submission. |
-| `--timeout` | Optional client-side timeout in seconds for each Triton request. |
-| `--ssl` | Use TLS for the gRPC connection. |
-| `--output` | Output CSV path. |
+| `--model` | `InstaNovo`, `InstaNovoPlus`, or `InstaNovoWithRefinement`. |
+| `--server` | Triton gRPC endpoint, e.g. `localhost:8500`. |
+| `--batch-size` | Spectra per request, 16 by default. |
+| `--concurrency` | Requests in flight, 1 by default. 2 or more sends them asynchronously. |
+| `--timeout` | Client-side timeout per request, in seconds. |
+| `--ssl` | Connect with TLS. |
+| `--output` | The CSV file to write. |
 
-The output CSV includes the original spectrum index, precursor metadata, the best prediction, beam
-predictions, confidence scores, mass errors, and, for `InstaNovoWithRefinement`, the initial
-InstaNovo prediction before refinement.
+The CSV has, for each spectrum, its index, title and precursor, then every output of the model, with one column
+per beam for the `beam_*` outputs.
 
-Predictions can take a long time for large MGF files. Increase `--concurrency` to keep multiple
-batches queued through Triton's async gRPC client. On a single GPU, start with `--concurrency 2`;
-larger values may increase memory use or queueing without improving throughput.
+For large files, `--concurrency 2` keeps the GPU busy while the client prepares the next batch. Higher values
+mostly add queueing and memory use on a single GPU.
+
+## Tests
+
+`clients/python/test/InstaNovo/test_instanovo.py` checks that the three endpoints predict the annotated peptides
+of four spectra from InstaNovo's `sample_data/v1.3.0_modifications.mgf`. The tests are skipped on a server that
+doesn't serve InstaNovo.
 
 ## Troubleshooting
 
 ### `KIND_GPU but no GPUs are available`
 
-Docker cannot see the GPU. Check:
+Docker can't see the GPU. Check:
 
 ```bash
 nvidia-smi
 docker run --rm --gpus all ubuntu:latest nvidia-smi
 ```
 
-Then restart the container with `--gpus all` or the correct GPU device selection.
+Then restart the container with `--gpus all`, or with the right `--gpus device=...`.
 
-### Model startup downloads checkpoints
+### Other Koina models fail to load in the InstaNovo image
 
-The Dockerfile prefetches the default checkpoints at build time. If custom `INSTANOVO_MODEL_ID` or
-`INSTANOVOPLUS_MODEL_ID` values point to other remote model IDs, those checkpoints may still be
-downloaded when the model initializes.
-
-### HTTP health endpoint prints no body
-
-`/v2/health/ready` returns a successful empty response when the server is ready. Use `curl -fsS ... && echo ready` when scripting readiness checks.
-
-### NumPy version
-
-The image pins runtime NumPy below 2 because Triton 24.10 Python backend returned zero-byte output
-buffers with NumPy 2.x in local testing. Do not remove that pin unless the Triton Python backend
-compatibility has been revalidated.
+Set `MODEL_PATTERN='InstaNovo*'`. The InstaNovo image has only the dependencies of InstaNovo.

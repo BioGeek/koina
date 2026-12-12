@@ -43,7 +43,7 @@ First, we should ensure that the drivers for our GPU are set up properly. If you
 | 33%   23C    P8              5W /  200W |       2MiB /   8192MiB |      0%      Default |
 |                                         |                        |                  N/A |
 +-----------------------------------------+------------------------+----------------------+
-                                                                                         
+
 +-----------------------------------------------------------------------------------------+
 | Processes:                                                                              |
 |  GPU   GI   CI        PID   Type   Process name                              GPU Memory |
@@ -93,14 +93,14 @@ docker run hello-world
 
 Verify that GPUs are visible for Docker. The output you get from this should look identical to running `nvidia-smi` without Docker.
 ```bash
-docker run -it --gpus all ubuntu:latest nvidia-smi 
+docker run -it --gpus all ubuntu:latest nvidia-smi
 ```
 
 ### Devcontainer
 
 To simplify the development of Koina, we set up a development environment using `docker compose`. We *highly* recommend using it for development. Any additional time you spend during setup is more than outweighed later on. Trust me on this. Preferably, you should also use it with [Visual Studio Code](https://code.visualstudio.com/), which provides you a nice IDE directly within the devcontainer.
 
-After cloning the repo, open the `.env` file and change the `GID` and `UID` to what you see when you run `id -u` and `id -g`, respectively. This avoids permission issues when you create files inside the devcontainer. In the `.env`, you can also specify which GPU should be used by setting `GPU_DEVICE` to the id you can see using `nvidia-smi`. `COMPOSE_PROJECT_NAME` is used to help you differentiate if there are multiple Koina development projects running, which one is which. `MODEL_PATTERN` is a pattern to select which models are loaded when starting the server; you can provide both patterns and exact model names like `Prosit_*` or `Prosit_2019_intensity`. 
+After cloning the repo, open the `.env` file and change the `GID` and `UID` to what you see when you run `id -u` and `id -g`, respectively. This avoids permission issues when you create files inside the devcontainer. In the `.env`, you can also specify which GPU should be used by setting `GPU_DEVICE` to the id you can see using `nvidia-smi`. `COMPOSE_PROJECT_NAME` is used to help you differentiate if there are multiple Koina development projects running, which one is which. `MODEL_PATTERN` is a pattern to select which models are loaded when starting the server; you can provide both patterns and exact model names like `Prosit_*` or `Prosit_2019_intensity`.
 
 The development environment is split into two parts: the Koina server and the devcontainer. To start the containers, run `docker compose up -d --build`. This will pull the base Docker images, set up the local environment, and then start the container. Because the base images we are using are big and the container we are building includes a lot of required tools, this will take a while the first time you are running it. The first time, you can expect 10-15 minutes depending on your connection speed. After the first time, it should take only seconds due to Docker caching the results.
 
@@ -114,8 +114,8 @@ At the end, you should see this:
 This only means that the container started, not that Koina itself started successfully. To make sure Koina started successfully, run `docker compose ps`. You should see this:
 ```
 NAME                   IMAGE                COMMAND                  SERVICE   CREATED          STATUS                   PORTS
-koina_docu-develop-1   koina_docu-develop   "/opt/nvidia/nvidia_…"   develop   46 minutes ago   Up 5 minutes (healthy) 
-koina_docu-serving-1   koina_docu-serving   "/opt/nvidia/nvidia_…"   serving   46 minutes ago   Up 5 minutes (healthy) 
+koina_docu-develop-1   koina_docu-develop   "/opt/nvidia/nvidia_…"   develop   46 minutes ago   Up 5 minutes (healthy)
+koina_docu-serving-1   koina_docu-serving   "/opt/nvidia/nvidia_…"   serving   46 minutes ago   Up 5 minutes (healthy)
 ```
 
 If in the `STATUS` column it still says `(starting)`, you need to wait a little bit longer before checking again.
@@ -126,7 +126,7 @@ Now you can use Visual Studio Code to connect to the devcontainer. For this, you
 1. `Ctrl` + `Shift` + `P`
 2. Type ssh
 3. Select `Connect to Host ...`
-4. Enter the IP address 
+4. Enter the IP address
   - If you don't want to remember the IP all the time, set up an alias in `~/.ssh/config`
   - If you are annoyed by entering your password, set up an SSH key
 5. After you are connected to the server
@@ -147,12 +147,9 @@ If you only loaded specific models, you can run only tests for that model by spe
 
 ### Running the InstaNovo Models
 
-The `InstaNovo`, `InstaNovoPlus`, and `InstaNovoWithRefinement` endpoints are GPU-only Python-backend
-models. They use a dedicated CUDA/Triton image setup and include an MGF client example for
-end-to-end predictions.
-
-For build commands, server startup, readiness checks, HTTP examples, and the MGF-to-CSV workflow, see
-[Serving InstaNovo Models](InstaNovo.md).
+The `InstaNovo`, `InstaNovoPlus`, and `InstaNovoWithRefinement` models need InstaNovo 1.3.0, which needs Python
+3.11 or later, so they run in their own image (Dockerfile target `serving-instanovo-develop`). The main image
+skips them. See [Serving InstaNovo Models](InstaNovo.md).
 
 ### Repo File Structure
 
