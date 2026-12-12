@@ -7,15 +7,18 @@ FROM serving-develop AS serving-prod
 COPY ./models  /models
 
 # InstaNovo (models/InstaNovo) needs Python >= 3.11, so it gets its own image. Triton 24.12 is the first release
-# on Python 3.12 and the last on CUDA 12.6, so it runs on the same drivers as the cu126 PyTorch build.
+# on Python 3.12 and the last on CUDA 12.6.
+# InstaNovo 1.3.0 needs PyTorch 2.13 or 2.14, which PyTorch builds for two CUDA versions. TORCH_CUDA picks one:
+# - cu126 (default): NVIDIA driver 525 or later, GPUs up to Hopper.
+# - cu130: driver 580 or later, Turing to Blackwell (e.g. the RTX 50 series and B200).
 FROM nvcr.io/nvidia/tritonserver:24.12-py3 AS serving-instanovo-develop
 ARG INSTANOVO_VERSION=1.3.0
 ARG TORCH_VERSION=2.14.1
-ARG PYTORCH_INDEX_URL=https://download.pytorch.org/whl/cu126
+ARG TORCH_CUDA=cu126
 # pip can't upgrade Ubuntu's blinker, which mlflow needs a newer one of, so it installs one next to it first.
 RUN pip install --no-cache-dir --ignore-installed blinker && \
-    pip install --no-cache-dir --extra-index-url "${PYTORCH_INDEX_URL}" \
-      "torch==${TORCH_VERSION}+cu126" "instanovo==${INSTANOVO_VERSION}" requests
+    pip install --no-cache-dir --extra-index-url "https://download.pytorch.org/whl/${TORCH_CUDA}" \
+      "torch==${TORCH_VERSION}+${TORCH_CUDA}" "instanovo==${INSTANOVO_VERSION}" requests
 # The checkpoints of InstaNovo's v1.3.0 inference config, so a container doesn't download them at startup.
 # The models load them from INSTANOVO_CHECKPOINT_DIR, which any user can read.
 ARG INSTANOVO_RELEASE_URL=https://github.com/instadeepai/InstaNovo/releases/download/1.3.0

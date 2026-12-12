@@ -23,7 +23,8 @@ The model code is in `models/InstaNovo/_common`: `instanovo_koina.py` makes the 
 
 InstaNovo 1.3.0 needs Python 3.11 or later, so it has its own image, built on
 `nvcr.io/nvidia/tritonserver:24.12-py3` (Python 3.12, CUDA 12.6) with PyTorch 2.14 for CUDA 12.6. The image
-holds the two checkpoints, checked against their SHA-256 sums, so starting it downloads nothing.
+holds the two checkpoints, checked against their SHA-256 sums, so starting it downloads nothing. Blackwell GPUs
+need the CUDA 13.0 build, see [Build the Image](#build-the-image).
 
 - A Linux host with an NVIDIA GPU, with a driver for CUDA 12.6 (R560 or later; data center GPUs also run on
   R470, R525, R535 and R545).
@@ -51,6 +52,20 @@ DOCKER_BUILDKIT=1 docker build \
 
 `serving-instanovo-develop` takes the models from a volume, as `serving-develop` does.
 `serving-instanovo-prod` copies them into the image, as `serving-prod` does.
+
+For Blackwell GPUs, such as the RTX 50 series or B200, build PyTorch for CUDA 13.0 instead, which needs NVIDIA
+driver 580 or later:
+
+```bash
+DOCKER_BUILDKIT=1 docker build \
+  --target serving-instanovo-develop \
+  --build-arg TORCH_CUDA=cu130 \
+  -t koina-instanovo:1.3.0-cu130 \
+  .
+```
+
+The default, `cu126`, runs on drivers from 525 and GPUs up to Hopper. InstaNovo 1.3.0 needs PyTorch 2.13 or 2.14,
+which PyTorch builds for these two CUDA versions only.
 
 The build arguments `INSTANOVO_VERSION` (default `1.3.0`) and `TORCH_VERSION` (default `2.14.1`) choose other
 releases, but the prefetched checkpoints and their checksums are those of 1.3.0.
