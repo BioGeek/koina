@@ -28,6 +28,14 @@ def find_model_dependency_loc(loc: PosixPath) -> Set[PosixPath]:
     return set(chain(*[find_model_paths(d) for d in dependencies]))
 
 
+def has_module(name: str) -> bool:
+    """Whether Python can import a module, such as `instanovo.serving.koina`."""
+    try:
+        return importlib.util.find_spec(name) is not None
+    except ImportError:  # A parent package is missing.
+        return False
+
+
 def is_servable(loc: PosixPath) -> bool:
     """Whether a directory is a model this image can serve.
 
@@ -40,9 +48,7 @@ def is_servable(loc: PosixPath) -> bool:
     if requires.is_file():
         modules = [line.strip() for line in requires.read_text().splitlines()]
         missing = [
-            m
-            for m in modules
-            if m and not m.startswith("#") and importlib.util.find_spec(m) is None
+            m for m in modules if m and not m.startswith("#") and not has_module(m)
         ]
         if missing:
             print(f"Skipping {loc}: this image lacks the Python modules {missing}")

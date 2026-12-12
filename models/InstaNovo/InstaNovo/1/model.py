@@ -1,3 +1,5 @@
+"""The InstaNovo endpoint this directory names, see `_common/koina_triton.py`."""
+
 from __future__ import annotations
 
 import sys
@@ -9,4 +11,4 @@ from koina_triton import TritonInstaNovoModel  # noqa: E402
 
 
 class TritonPythonModel(TritonInstaNovoModel):
-    MODEL_KIND = "transformer"
+    """Triton's entry point."""

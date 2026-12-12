@@ -65,6 +65,31 @@ output [
     dims: [1]
   },
   {
+    name: "instanovo_predictions"
+    data_type: TYPE_STRING
+    dims: [1]
+  },
+  {
+    name: "instanovo_log_probs"
+    data_type: TYPE_FP32
+    dims: [1]
+  },
+  {
+    name: "instanovo_confidence"
+    data_type: TYPE_FP32
+    dims: [1]
+  },
+  {
+    name: "instanovoplus_predictions"
+    data_type: TYPE_STRING
+    dims: [1]
+  },
+  {
+    name: "instanovoplus_log_probs"
+    data_type: TYPE_FP32
+    dims: [1]
+  },
+  {
     name: "beam_predictions"
     data_type: TYPE_STRING
     dims: [5]
@@ -93,20 +118,5 @@ output [
     name: "beam_delta_mass_ppm"
     data_type: TYPE_FP32
     dims: [5]
-  },
-  {
-    name: "instanovo_predictions"
-    data_type: TYPE_STRING
-    dims: [1]
-  },
-  {
-    name: "instanovo_log_probs"
-    data_type: TYPE_FP32
-    dims: [1]
-  },
-  {
-    name: "instanovo_confidence"
-    data_type: TYPE_FP32
-    dims: [1]
   }
 ]

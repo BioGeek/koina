@@ -1,0 +1,42 @@
+backend: "python"
+max_batch_size: 128
+instance_group [
+  {
+    count: 1
+    kind: KIND_GPU
+  }
+]
+input [
+  {
+    name: "mz_array"
+    data_type: TYPE_FP32
+    dims: [-1]
+  },
+  {
+    name: "intensity_array"
+    data_type: TYPE_FP32
+    dims: [-1]
+  },
+  {
+    name: "precursor_mz"
+    data_type: TYPE_FP32
+    dims: [1]
+  },
+  {
+    name: "precursor_charge"
+    data_type: TYPE_INT32
+    dims: [1]
+  },
+  {
+    name: "num_peaks"
+    data_type: TYPE_INT32
+    dims: [1]
+  }
+]
+output [
+  {
+    name: "encoder_output"
+    data_type: TYPE_FP32
+    dims: [-1]
+  }
+]
